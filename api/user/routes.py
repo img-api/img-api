@@ -78,7 +78,7 @@ def api_token_login_user():
     return resp
 
 
-@blueprint.route('/login', methods=['GET', 'POST'])
+@blueprint.route('/login', methods=['POST'])  # never put a password in a URL
 def api_login_user():
     """Login an user into the system
     ---
@@ -142,7 +142,7 @@ def api_login_user():
     return resp
 
 
-@blueprint.route('/create', methods=['GET', 'POST'])
+@blueprint.route('/create', methods=['POST'])
 def api_create_user_local():
     """ User creation
     ---
@@ -223,6 +223,9 @@ def api_create_user_local():
 
     if not is_valid_username(username):
         return get_response_error_formatted(401, {'error_msg': "Your username has non valid characters"})
+
+    if is_reserved_username(username):
+        return get_response_error_formatted(401, {'error_msg': "That username is not available"})
 
     if not is_password_valid(password):
         return get_response_error_formatted(401, {'error_msg': "Password has to be at least 8 characters long"})
@@ -418,7 +421,7 @@ def password_recovery_user_email(username, email, token):
     return get_response_formatted({'email': email, 'username': username})
 
 
-@blueprint.route('/remove', methods=['GET', 'POST', 'DELETE'])
+@blueprint.route('/remove', methods=['POST', 'DELETE'])
 @api_key_or_login_required
 def api_remove_user_local():
     """ An user can delete its account
@@ -457,6 +460,9 @@ def api_remove_user_local():
 
     if not current_user.is_authenticated:
         return get_response_error_formatted(401, {'error_msg': "Account not found."})
+
+    if not check_current_password(current_user):
+        return get_response_error_formatted(401, {'error_msg': "Please confirm with your password."})
 
     if current_user.id:
         current_user.delete()
@@ -1069,7 +1075,7 @@ def api_remove_a_list(list_id):
     return get_response_formatted(res)
 
 
-@blueprint.route('/list/clear', methods=['GET', 'DELETE'])
+@blueprint.route('/list/clear', methods=['DELETE'])
 @api_key_or_login_required
 def api_delete_all_the_lists():
     """ Deletes every list that this user has. Mainly for testing purposes
@@ -1088,7 +1094,7 @@ def api_delete_all_the_lists():
     return get_response_formatted(ret)
 
 
-@blueprint.route('/set/<string:my_key>', methods=['GET', 'POST'])
+@blueprint.route('/set/<string:my_key>', methods=['POST'])
 @api_key_or_login_required
 def set_user_info(my_key):
     """ Sets this user variable
@@ -1120,14 +1126,16 @@ def set_user_info(my_key):
     """
     from api.tools.validators import is_password_valid
 
-    value = request.args.get("value", None)
-    if not value and 'value' in request.json:
-        value = request.json['value']
+    data = request.get_json(silent=True) or {}
+    value = data.get('value', request.form.get('value'))
 
     if value == None:
         return get_response_error_formatted(400, {'error_msg': "Wrong parameters."})
 
     if my_key == "password":
+        if not check_current_password(current_user):
+            return get_response_error_formatted(401, {'error_msg': "Your current password is not correct."})
+
         if not is_password_valid(value):
             return get_response_error_formatted(401, {'error_msg': "Password has to be at least 8 characters long"})
 
@@ -1139,6 +1147,11 @@ def set_user_info(my_key):
 
     if isinstance(value, str):
         value = clean_html(value)
+
+    if my_key == "email":
+        bad = check_new_email(value, current_user)
+        if bad:
+            return get_response_error_formatted(400, {'error_msg': bad})
 
     if not current_user.set_key_value(my_key, value):
         return get_response_error_formatted(400, {'error_msg': "Something went wrong saving this key."})
@@ -1213,3 +1226,37 @@ def send_email_user(user, message, subject, link="", link_text="", html=None):
 
     mail.send(msg)
     return msg.body
+
+
+# --- 2026-12 security fixes ---------------------------------------------------
+
+RESERVED_USERNAMES = {"admin", "administrator", "root", "service", "system", "support",
+                      "contact", "staff", "moderator", "sergioamr", "img-api", "imgapi"}
+RESERVED_DOMAINS = ("@engineer.blue", "@img-api.com")
+
+
+def is_reserved_username(username):
+    u = (username or "").strip().lower()
+    return u in RESERVED_USERNAMES or u.endswith(RESERVED_DOMAINS)
+
+
+def check_current_password(user):
+    """ The request must carry the account's current password (JSON or form: current_password) """
+    data = request.get_json(silent=True) or {}
+    password = data.get('current_password') or request.form.get('current_password') or ''
+    if not password or not user or not user.password:
+        return False
+    try:
+        return bcrypt.checkpw(password.encode('utf-8'), binascii.unhexlify(user.password))
+    except Exception:
+        return False
+
+
+def check_new_email(email, user):
+    """ Returns an error message, or None if this email can be set on the account """
+    if not isinstance(email, str) or not validators.email(email.strip()):
+        return "Please provide a valid email."
+    other = User.objects(email__iexact=email.strip(), id__ne=user.id).first()
+    if other:
+        return "That email is already used by another account."
+    return None

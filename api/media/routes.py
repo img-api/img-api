@@ -18,6 +18,9 @@ from wand.image import Image
 
 from .models import File_Tracking
 
+# Uploaded videos are untrusted: no playlists/URLs/other protocols, only the MP4/MOV demuxer
+FFMPEG_SAFE_INPUT = {'protocol_whitelist': 'file', 'f': 'mov'}
+
 
 def get_media_valid_extension(file_name):
     """ Checks with the system to see if the extension provided is valid,
@@ -70,9 +73,9 @@ def api_internal_upload_media(files=None, gallery_id=None, extra_fields=None):
 
     media_path = File_Tracking.get_media_path()
 
-    # If we don't have an user, we generate a temporal one with random names
+    # 2026-12: anonymous uploads are no longer accepted (they created one account per upload)
     if not current_user.is_authenticated:
-        current_user = generate_random_user()
+        return get_response_error_formatted(401, {"error_msg": "Please log in to upload."})
 
     print(" User to upload files " + current_user.username)
 
@@ -193,7 +196,7 @@ def api_internal_upload_media(files=None, gallery_id=None, extra_fields=None):
                     thumb_time = 1
 
                     f_request.save(final_absolute_path)
-                    probe = ffmpeg.probe(final_absolute_path)
+                    probe = ffmpeg.probe(final_absolute_path, **FFMPEG_SAFE_INPUT)
 
                     video_stream = next((stream for stream in probe['streams'] if stream['codec_type'] == 'video'),
                                         None)
@@ -208,7 +211,7 @@ def api_internal_upload_media(files=None, gallery_id=None, extra_fields=None):
                     if os.path.exists(target_path):
                         os.remove(target_path)
 
-                    ffmpeg.input(final_absolute_path, ss=thumb_time).filter('scale', width, -1).output(target_path,
+                    ffmpeg.input(final_absolute_path, ss=thumb_time, **FFMPEG_SAFE_INPUT).filter('scale', width, -1).output(target_path,
                                                                                                        vframes=1).run()
 
                 except Exception as e:
@@ -291,12 +294,6 @@ def api_update_a_media():
     return get_response_formatted(ret)
 
 
-@blueprint.route('/upload_from_web', methods=['POST'])
-def api_web_upload_media():
-    """ Uploads without an user or without checking a token, we use this to create new users on the fly """
-    return api_internal_upload_media()
-
-
 @blueprint.route('/import', methods=['POST'])
 @api_key_or_login_required
 def api_import_media_from_url():
@@ -322,7 +319,7 @@ def api_import_media_from_url():
 
 
 @blueprint.route('/upload', methods=['POST'])
-@api_key_login_or_anonymous
+@api_key_or_login_required
 def api_upload_media():
     """Upload media files to this system
     ---
@@ -759,6 +756,10 @@ def api_fetch_from_url():
             job_id:
               type: string
     """
+    # 2026-12: disabled. The worker downloaded any URL (file://, internal addresses)
+    # and uploaded the result. Use /api/media/import (allowlisted sites) instead.
+    return get_response_error_formatted(410, {"error_msg": "This service is no longer available."})
+
     from flask_login import \
         current_user  # Required by pytest, otherwise client crashes on CI
 
@@ -952,7 +953,7 @@ def api_set_media_private_posts_json(media_id, privacy_mode):
     if not media_file:
         return get_response_error_formatted(404, {'error_msg': "Missing."})
 
-    if current_user.username != "admin" and media_file.username != current_user.username:
+    if not getattr(current_user, "is_admin", False) and media_file.username != current_user.username:
         return get_response_error_formatted(403, {'error_msg': "This user is not allowed to perform this action."})
 
     if privacy_mode == 'toggle':

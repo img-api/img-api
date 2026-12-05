@@ -70,7 +70,7 @@ def api_create_new_comment():
     elif current_user.current_subscription == "tier3_monthly":
         jrequest['subscription'] = "diamond"
 
-    if current_user.is_admin or current_user.username in ["contact@engineer.blue" or "admin"]:
+    if current_user.is_admin:
         jrequest['subscription'] = "certificate"
 
     jrequest['content'] = markdownify(jrequest['content']).strip()
@@ -175,7 +175,7 @@ def api_comments_get_query():
     comments = build_query_from_request(DB_Comments, global_api=True)
 
     clean = request.args.get("cleanup", None)
-    if clean and (current_user.is_admin or current_user.username in ["contact@engineer.blue", "admin"]):
+    if clean and current_user.is_authenticated and current_user.is_admin:
         comments.delete()
         ret = {'status': "deleted"}
         return get_response_formatted(ret)

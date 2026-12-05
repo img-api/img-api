@@ -235,7 +235,7 @@ def admin_login_required(func):
             print_alert(" Unauthorized ")
             return login_manager.unauthorized()
 
-        if (current_user.is_authenticated and current_user.is_admin) or current_user.username == "admin":
+        if current_user.is_authenticated and current_user.is_admin:
             #print_y(" User Authenticated")
             return func(*args, **kwargs)
 

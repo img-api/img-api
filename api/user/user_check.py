@@ -17,7 +17,7 @@ class DB_UserCheck():
         if not current_user.is_authenticated:
             return False
 
-        if current_user.username == "admin":
+        if getattr(current_user, "is_admin", False):
             return True
 
         if self.username == current_user.username:
@@ -44,7 +44,8 @@ class DB_UserCheck():
             print(" SYSTEM USER " + self.username)
             return True
 
-        if self.username != "admin":
+        # Admins (by flag) may save any document; everyone else only their own
+        if not getattr(current_user, "is_admin", False):
             if not self.username:
                 self.username = current_user.username
 

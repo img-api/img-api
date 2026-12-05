@@ -45,8 +45,10 @@ def api_test_hello_world():
 @blueprint.route('/email', methods=['GET'])
 def api_test_send_email_test():
     """
-        Test that email is working
+        Test that email is working (admins only)
     """
+    if not (current_user.is_authenticated and current_user.is_admin):
+        return get_response_formatted({'status': 'error', 'msg': 'Not allowed'})
 
     admin_user = User.objects(username="admin").first()
 

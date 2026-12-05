@@ -192,7 +192,7 @@ class User(UserMixin, db.DynamicDocument):
         """ The account owner and admins see everything about this account """
         if not viewer or not viewer.is_authenticated:
             return False
-        return viewer.username == self.username or viewer.is_admin or viewer.username == "admin"
+        return viewer.username == self.username or viewer.is_admin
 
     def serialize(self, for_owner=False):
         """ Returns a clean version of the user name so we have to explicitely add variables here
@@ -238,7 +238,7 @@ class User(UserMixin, db.DynamicDocument):
 
             ret['subscription_status'] = subs_status
 
-        if self.is_admin or self.username == "admin":
+        if self.is_admin:
             ret['is_admin'] = True
 
         # Confidential information only for the current user
@@ -444,7 +444,7 @@ class User(UserMixin, db.DynamicDocument):
         if not current_user.is_authenticated:
             return False
 
-        if current_user.username == "admin":
+        if getattr(current_user, "is_admin", False):
             return True
 
         if self.username == current_user.username:
@@ -499,6 +499,10 @@ class User(UserMixin, db.DynamicDocument):
 
             # My own fields that can be edited:
             if not key.startswith('my_') and key not in self.public_keys:
+                continue
+
+            # The email is changed only through /user/set/email (validated, unique)
+            if key == "email":
                 continue
 
             value = get_value_type_helper(self, key, value)

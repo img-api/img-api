@@ -31,7 +31,7 @@ def api_get_event(event_id):
     """
 
     if event_id == "all":
-        if current_user.username == "admin":
+        if getattr(current_user, "is_admin", False):
             events = DB_Event.objects()
         else:
             events = DB_Event.objects(username=current_user.username)
@@ -83,7 +83,7 @@ def api_remove_event(event_id):
     """
 
     if event_id == "all":
-        if current_user.username == "admin":
+        if getattr(current_user, "is_admin", False):
             events = DB_Event.objects()
         else:
             events = DB_Event.objects(username=current_user.username)

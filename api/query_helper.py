@@ -631,7 +631,7 @@ def build_query_from_request(MyClass, args=None, get_all=False, global_api=False
         query_set = query_set.only(*projection)
 
     # Admin can do whatever here
-    if get_all and current_user.username == "admin":
+    if get_all and getattr(current_user, "is_admin", False):
         # print_b("Query All")
         data = query_set.all()
     else:
